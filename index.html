@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="soft" data-buttons="solid">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="page-type" content="software">
+    <meta name="site-kind" content="gaming">
+    <meta name="theme-color" content="#111513">
+    <meta name="description"
+          content="A 60-second reaction duel. Two players share one screen and race to catch the signal.">
+    <meta property="og:title" content="Relay Rush">
+    <meta property="og:description" content="A 60-second reaction duel for two players on one screen.">
+    <meta property="og:type" content="website">
+    <title>Relay Rush — Local Reaction Duel</title>
+    <link rel="icon" href="icon.png" type="image/png">
+    <link rel="stylesheet" href="style.css">
+    <script src="game.js" defer></script>
+</head>
+<body>
+<header class="top nav">
+    <div class="wrap top__inner">
+        <a class="skip" href="#game">Skip to game</a>
+        <div class="brand" aria-label="Relay Rush"><span class="brand-mark"
+                                                         aria-hidden="true"><i></i><i></i><i></i></span>Relay<span>Rush</span>
+        </div>
+        <div class="top__controls">
+            <button class="outline" id="sound" type="button" aria-pressed="false"><span class="sound-mark"
+                                                                                        aria-hidden="true">≋</span><span
+                    id="sound-label">Sound off</span></button>
+            <button class="outline" id="rules" type="button">How to play <span aria-hidden="true">?</span></button>
+        </div>
+    </div>
+</header>
+<main>
+    <section class="hero" id="game" aria-labelledby="title" data-enter>
+        <div class="wrap game-layout">
+            <div class="hero-text">
+                <div class="intro">
+                    <div>
+                        <h1 id="title">Relay Rush</h1>
+                        <p>A 60-second reaction duel for two players.</p>
+                    </div>
+                    <div class="clock">
+                        <span class="small-label" id="clock-label">Time left</span>
+                        <strong id="time">01:00</strong>
+                        <div class="time-track" aria-hidden="true"><i id="time-bar"></i></div>
+                    </div>
+                </div>
+                <div class="court" id="court" tabindex="-1" role="group" aria-label="Match arena" data-phase="idle" data-visual data-score-reveal>
+                    <div class="scoreboard" id="scoreboard" aria-label="Scores">
+                        <div class="score score--mint">
+                            <span class="score-label"><i></i>Player 1</span>
+                            <strong id="score-one">00</strong>
+                            <span class="best" id="best-one">Best —</span>
+                        </div>
+                        <div class="score score--amber">
+                            <span class="score-label"><i></i>Player 2</span>
+                            <strong id="score-two">00</strong>
+                            <span class="best" id="best-two">Best —</span>
+                        </div>
+                    </div>
+
+                    <div class="orbit" aria-hidden="true">
+                        <div class="orbit__sweep"></div>
+                        <div class="orbit__core"></div>
+                    </div>
+
+                    <div class="status" role="status" aria-atomic="true">
+                        <span class="status__tag" id="round">Match ready</span>
+                        <strong class="status__title" id="status-title">Wait for the light.</strong>
+                        <span class="status__detail" id="status-detail">First to react scores. Press early and your rival gets the point.</span>
+                    </div>
+                    <div class="arena-actions">
+                        <button id="start" class="primary" type="button">Start match <span aria-hidden="true">↗</span>
+                        </button>
+                        <button id="practice" class="outline" type="button">Solo practice</button>
+                        <button id="quit" class="outline" type="button" hidden>End match</button>
+                    </div>
+                </div>
+                <div class="pads" aria-label="Player controls">
+                    <button class="pad pad--mint" id="pad-one" type="button" aria-label="Player 1 reaction, F">
+                        <kbd>F</kbd><span><strong id="pad-one-label">Player 1</strong><small>Press F or tap here</small></span><i
+                            aria-hidden="true"></i>
+                    </button>
+                    <button class="pad pad--amber" id="pad-two" type="button" aria-label="Player 2 reaction, J">
+                        <kbd>J</kbd><span><strong>Player 2</strong><small>Press J or tap here</small></span><i
+                            aria-hidden="true"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </section>
+</main>
+<dialog id="instructions" aria-labelledby="instructions-title">
+    <header><h2 id="instructions-title">How to play</h2>
+        <button class="outline" id="close-rules" type="button">Close</button>
+    </header>
+    <p>Two players share one keyboard. Player 1 uses <kbd>F</kbd> and Player 2 uses <kbd>J</kbd>. On a touch screen, use
+        the pads below the arena.</p>
+    <ol>
+        <li>Wait for the center light and the word <strong>NOW!</strong></li>
+        <li>The first player to react scores one point. An early press gives the other player a point.</li>
+        <li>The player with the most points after 60 seconds wins. Equal scores result in a draw.</li>
+    </ol>
+    <p>Alone? Choose <strong>Solo practice</strong> for three rounds. Press <kbd>F</kbd> or tap the pad when you see
+        <strong>NOW!</strong> to record your reaction time. A false start or missed signal uses up the round.</p>
+</dialog>
+</body>
+</html>
+
