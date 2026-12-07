@@ -18,9 +18,9 @@ Select **Category 3 (Event Mini Game)**. Add the public source repository, live 
 
 - [Source repository](https://github.com/yuegu7800/relay-rush)
 - [Playable demo](https://yuegu7800.github.io/relay-rush/)
-- [Public YouTube demo](https://youtu.be/unkd73J-LgI)
-- YouTube title — Relay Rush | Cloud9 × JetBrains Event Mini Game
-- The video shows the earlier 60-second two-player version. Solo practice starts at 1:08.
+- [Public YouTube demo](https://youtu.be/H94fP08BrIo)
+- YouTube title — Relay Rush | 1–4 Player Gameplay Demo
+- The 22-second video shows settings, a four-player match excerpt, and the fastest time at the end of a solo run. Playback cuts past the middle of the solo run. Gameplay inputs were simulated for recording.
 
 ## Methodology
 
