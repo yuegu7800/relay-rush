@@ -2,29 +2,35 @@
 
 ## Tagline
 
-Share a screen and race the signal in a reaction game for one to four players.
+One screen, four players. Race the light or pass it around your team to set the fastest lap at the booth.
 
-## Project description
+## Inspiration
 
-A pair of visitors can start a 30-second duel with F and J. A solo visitor can try a 20-second challenge, and groups of three or four can join on the same keyboard or use the on-screen pads. The gear opens match settings for player count, duration and key assignments.
+At an esports booth, a visitor might arrive alone, with a friend, or with a whole group. We wanted everyone to be able to play on the same device while the next group watched a score they could try to beat.
 
-Each round starts with an unpredictable wait. When the light turns on and NOW! appears, the first eligible player to react earns a point. An early input takes that player out for the round. If only one opponent remains, they earn the point. Each player sees their latest valid reaction in large type above their score and personal best. New players can open How to play for a three-round warm-up.
+## What it does
 
-The game uses HTML, CSS, and JavaScript with local fonts and Web Audio. JetBrains PyCharm 2025.2.1.1 formatted the HTML entry point during development. Chrome checks covered early inputs, both player controls, missed signals, pause and resume, the timed finish, and rematches.
+Relay Rush starts with a 30-second duel. Press F or J when the center turns green and says NOW! The first valid press scores, and both players can see their reaction times. The gear changes the player count, duration and keys. On touchscreens, three or four players can tap their own corners.
 
-## Submission handoff
+In Team Relay, two to four players take turns. Each green light belongs to the highlighted player. An early press or miss sends the team back to the first leg. Finish a lap and the game adds up the team's reaction times. Enter a nickname to put the fastest lap on the daily board alongside teams of the same size.
 
-Select **Category 3 (Event Mini Game)**. Add the public source repository, live game and public YouTube video to the submission.
+Fake Out adds red decoys. Survival gives each player three lives and shortens the time to react every round. A solo player can run a 20-second challenge and compare their fastest reaction with their previous run. The results include a reaction chart, hit rate, average, early presses and misses. A three-round warm-up is available under How to play.
 
-- [Source repository](https://github.com/yuegu7800/relay-rush)
-- [Playable demo](https://yuegu7800.github.io/relay-rush/)
-- [Public YouTube demo](https://youtu.be/H94fP08BrIo)
-- YouTube title — Relay Rush | 1–4 Player Gameplay Demo
-- The 22-second video shows settings, a four-player match excerpt, and the fastest time at the end of a solo run. Playback cuts past the middle of the solo run. Gameplay inputs were simulated for recording.
+## How it was built
+
+Relay Rush uses vanilla JavaScript, HTML and CSS with bundled fonts and optional Web Audio cues. JetBrains PyCharm 2025.2.1.1 formatted the original HTML entry point. The game can run offline. English and Chinese labels follow the browser language, and players can switch languages between matches.
+
+## Challenges and testing
+
+Awarding the first point should still let the other players see how close they came. Each player gets one valid reaction per signal, and the first response locks the point. False starts, missed signals and automatic points have their own labels. Chrome tests with Playwright covered four-player handoffs, false starts, survival, pausing and local rankings. Layout checks covered nine viewport sizes with emulated touch. The demonstration uses simulated keyboard input and edited gameplay excerpts.
 
 ## Methodology
 
-Relay Rush is designed for quick turns at a Cloud9 booth. A shared keyboard or touchscreen lets two visitors start immediately on the same device. An unpredictable wait makes each round a reaction challenge, and the large visual cue and scoreboard let people nearby follow along. Short matches and a one-click rematch keep the booth line moving. The game uses a static page with bundled assets so staff can also run it offline.
+The booth needs short turns and a reason to come back. The default duel starts with one click. In the relay, visitors can follow the highlighted runner while teammates watch their own corners. The daily top ten stays on the booth browser, so the next team can chase a visible lap time without creating accounts. Staff can clear the board between events.
 
-[Cloud9 × JetBrains official rules](https://cloud9.devpost.com/rules)
+## Links
 
+- [Playable demo](https://yuegu7800.github.io/relay-rush/)
+- [Source repository](https://github.com/yuegu7800/relay-rush)
+- [Relay Rush 2.0 gameplay video](https://youtu.be/EF9bA4M0sog)
+- [Category 3 · Event Mini Game rules](https://cloud9.devpost.com/rules)
