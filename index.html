@@ -13,22 +13,23 @@
     <meta property="og:type" content="website">
     <title>Relay Rush — Local Reaction Game</title>
     <link rel="icon" href="icon.png" type="image/png">
-    <link rel="stylesheet" href="style.css">
-    <script src="game.js" defer></script>
+    <link rel="stylesheet" href="style.css?v=2">
+    <script src="results.js?v=2" defer></script>
+    <script src="game.js?v=2" defer></script>
 </head>
 <body>
 <header class="top nav">
     <div class="wrap top__inner">
-        <a class="skip" href="#game">Skip to game</a>
+        <a class="skip" href="#game" data-zh="跳到游戏">Skip to game</a>
         <div class="brand" aria-label="Relay Rush"><span class="brand-mark"
                                                          aria-hidden="true"><i></i><i></i><i></i></span>Relay<span>Rush</span>
         </div>
         <div class="top__controls">
+            <button class="outline" id="board" type="button" data-zh="今日榜">Leaderboard</button>
+            <button class="outline" id="language" type="button">中文</button>
+            <button class="outline" id="sound" type="button" aria-pressed="false"><span aria-hidden="true" class="sound-mark">♪</span><span id="sound-label">Sound off</span></button>
+            <button class="outline" id="rules" type="button"><span data-zh="玩法">How to play</span> ?</button>
             <button class="outline gear" id="settings" type="button" aria-label="Match settings" title="Match settings" aria-haspopup="dialog">⚙</button>
-            <button class="outline" id="sound" type="button" aria-pressed="false"><span class="sound-mark"
-                                                                                        aria-hidden="true">≋</span><span
-                    id="sound-label">Sound off</span></button>
-            <button class="outline" id="rules" type="button">How to play <span aria-hidden="true">?</span></button>
         </div>
     </div>
 </header>
@@ -47,11 +48,17 @@
                         <div class="time-track" aria-hidden="true"><i id="time-bar"></i></div>
                     </div>
                 </div>
+                <div class="modes" id="modes" role="group" aria-label="Game mode">
+                    <button data-mode="classic" data-zh="经典">Classic</button>
+                    <button data-mode="feint" data-zh="真假信号">Fake out</button>
+                    <button data-mode="survival" data-zh="生存">Survival</button>
+                    <button data-mode="relay" data-zh="团队接力">Team relay</button>
+                </div>
                 <div class="court" id="court" tabindex="-1" role="group" aria-label="Match arena" data-phase="idle" data-visual data-score-reveal>
                     <div class="scoreboard" id="scoreboard" aria-label="Reaction times and scores">
                         <div class="score score--mint">
                             <span class="score-label"><i></i>Player 1</span>
-                            <strong class="reaction" title="Latest valid reaction"><span class="last">—</span> <small>ms</small></strong>
+                            <strong class="reaction" ><span class="last">—</span> <small>ms</small></strong>
                             <span class="points">Score <span id="score-one">00</span></span>
                             <span class="best" id="best-one">Best —</span>
                         </div>
@@ -68,6 +75,7 @@
                         <span class="status__detail" id="status-detail">First to react scores. Press early and your rival gets the point.</span>
                     </div>
                     <div class="arena-actions">
+                        <button class="outline" id="stats" hidden data-zh="战绩详情">Results</button>
                         <button id="start" class="primary" type="button">Start match <span aria-hidden="true">↗</span>
                         </button>
                         <button id="quit" class="outline" type="button" hidden>End match</button>
@@ -84,32 +92,70 @@
     </section>
 </main>
 <dialog id="instructions" aria-labelledby="instructions-title">
-    <header><h2 id="instructions-title">How to play</h2>
-        <button class="outline" id="close-rules" type="button">Close</button>
+    <header><h2 id="instructions-title" data-zh="玩法说明">How to play</h2>
+        <button class="outline" id="close-rules" data-zh="关闭">Close</button>
     </header>
     <p id="rule-controls"></p>
     <ol>
-        <li>Wait for the center light and the word <strong>NOW!</strong></li>
+        <li data-zh="等到绿灯亮起并显示「按！」再按键或点击自己的区域。">Press your key or tap your pad when the green light says NOW!</li>
         <li id="rule-points"></li>
         <li id="rule-finish"></li>
     </ol>
     <div id="warmup-entry">
-        <p>Learn the signal at your own pace. Try three rounds using Player 1’s key or touch pad.</p>
-        <button id="practice" class="outline" type="button">Start 3-round warm-up</button>
+        <p data-zh="用玩家 1 的按键或触控区进行三轮热身，熟悉信号。">Try three practice rounds using Player 1’s key or touch pad.</p>
+        <button id="practice" class="outline" data-zh="开始三轮热身">Start 3-round warm-up</button>
     </div>
 </dialog>
 <dialog id="setup" aria-labelledby="setup-title">
     <form id="setup-form">
-        <header><h2 id="setup-title">Match settings</h2></header>
+        <header><h2 id="setup-title" data-zh="比赛设置">Match settings</h2></header>
         <div class="setup-row">
-            <label>Players<select id="players"><option value="1">1 · Solo</option><option value="2">2 · Duel</option><option value="3">3 players</option><option value="4">4 players</option></select></label>
-            <label>Time (5–300 s)<input id="seconds" type="number" inputmode="numeric" min="5" max="300" step="1" required></label>
+            <label><span data-zh="人数">Players</span>
+                <select id="players">
+                    <option value="1" data-zh="1 · 单人">1 · Solo</option>
+                    <option value="2" data-zh="2 · 双人">2 · Duo</option>
+                    <option value="3" data-zh="3 人">3 players</option>
+                    <option value="4" data-zh="4 人">4 players</option>
+                </select>
+            </label>
+            <label><span data-zh="时长（5–300 秒）">Time (5–300 s)</span><input id="seconds" type="number" inputmode="numeric" min="5" max="300" step="1" required></label>
         </div>
-        <fieldset><legend>Player keys</legend><div id="bindings" class="setup-row"></div></fieldset>
-        <p class="binding-note">Choosing an assigned key swaps the two players’ keys.</p>
-        <footer><button id="cancel-setup" class="outline" type="button">Cancel</button>
-            <button class="primary" type="submit">Save settings</button></footer>
+        <fieldset><legend data-zh="玩家按键">Player keys</legend><div id="bindings" class="setup-row"></div></fieldset>
+        <p class="binding-note" data-zh="选择已分配的按键会交换两人的键位。">Choosing an assigned key swaps the two players’ keys.</p>
+        <footer><button id="cancel-setup" class="outline" type="button" data-zh="取消">Cancel</button>
+            <button class="primary" type="submit" data-zh="保存设置">Save settings</button></footer>
     </form>
+</dialog>
+<dialog id="recap" aria-labelledby="recap-title">
+    <header><h2 id="recap-title" data-zh="本场战绩">Match results</h2>
+        <button class="outline" data-close data-zh="关闭">Close</button>
+    </header>
+    <p id="recap-summary"></p>
+    <div id="ranking"></div>
+    <div id="trend" hidden>
+        <p id="history"></p>
+        <canvas id="plot" width="1100" height="240" role="img"></canvas>
+    </div>
+    <p class="note" data-zh="命中率按有效反应、抢跑和漏按统计。均值和最快时间只计有效反应，单位为毫秒。">Accuracy counts hits, early presses and misses. Best and average times use valid hits only, in ms.</p>
+    <form id="entry">
+        <label><span id="entry-label"></span><select id="candidate"></select></label>
+        <label><span data-zh="昵称">Nickname</span><input id="nickname" maxlength="16" required autocomplete="off"></label>
+        <button class="primary" data-zh="上榜">Add to board</button>
+    </form>
+    <p id="entry-status" role="status"></p>
+    <button class="outline" id="show-board" data-zh="查看今日榜">View leaderboard</button>
+</dialog>
+<dialog id="leaders" aria-labelledby="board-title">
+    <header><h2 id="board-title" data-zh="今日榜">Daily leaderboard</h2>
+        <button class="outline" data-close data-zh="关闭">Close</button>
+    </header>
+    <p id="board-scope"></p>
+    <div id="entries"></div>
+    <p class="note" id="storage-note"></p>
+    <footer>
+        <button class="outline" id="clear" data-zh="清空本榜">Clear board</button>
+        <button class="outline" id="keep" data-zh="取消" hidden>Cancel</button>
+    </footer>
 </dialog>
 </body>
 </html>

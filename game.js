@@ -2,7 +2,8 @@
 
 const practiceRounds = 3;
 const ui = Object.fromEntries([...document.querySelectorAll("[id]")].map(el => [el.id, el]));
-const defaultSettings = { players: 2, durations: [20, 30, 30, 30], keys: ["F", "J", "A", "L"] };
+const modes = [...ui.modes.children];
+const defaultSettings = { mode: "classic", players: 2, durations: [20, 30, 30, 30], keys: ["F", "J", "A", "L"] };
 const storageKey = "relay-rush-settings-v1";
 const validDuration = value => Number.isInteger(value) && value >= 5 && value <= 300;
 function loadSettings() {
@@ -11,7 +12,11 @@ function loadSettings() {
     if ([1, 2, 3, 4].includes(value?.players) &&
         Array.isArray(value.durations) && value.durations.length === 4 && value.durations.every(validDuration) &&
         Array.isArray(value.keys) && value.keys.length === 4 && new Set(value.keys).size === 4 &&
-        value.keys.every(key => typeof key === "string" && /^[A-Z0-9]$/.test(key))) return value;
+        value.keys.every(key => typeof key === "string" && /^[A-Z0-9]$/.test(key))) {
+      if (!modes.some(button => button.dataset.mode === value.mode)) value.mode = "classic";
+      if (value.mode === "relay" && value.players === 1) value.players = 2;
+      return value;
+    }
   } catch { /* Storage may be unavailable when running offline. */ }
   return structuredClone(defaultSettings);
 }
@@ -45,29 +50,58 @@ const slots = ["one", "two", "three", "four"].map((id, i) => {
     draft.keys[i] = select.value;
     renderBindings();
   });
-  return { score, pad, select };
+  return { score, pad, select, label };
 });
 const pads = slots.map(slot => slot.pad);
 const keys = new Map();
-const ineligible = new Set();
 const number = value => String(value).padStart(2, "0");
-
+const preferredLanguage = readLocal("relay-language");
+let zh = (typeof preferredLanguage === "string" ? preferredLanguage : navigator.language).startsWith("zh");
+const t = (en, cn) => zh ? cn : en;
+const nameOf = i => t("Player ", "玩家 ") + (i + 1);
+const modeName = () => modes.find(button => button.dataset.mode === settings.mode).textContent;
 let state = "idle";
 let practicing = false;
-let scores = [0, 0];
-let best = [];
-let latest = [];
-const responded = new Set();
-let collectingTimes = false;
+let players = [];
 let round = 0;
 let deadline = 0;
 let signalAt = 0;
+let windowMs = 1600;
 let clockFrame = 0;
 let roundTimer = 0;
 let sound = false;
 let audio;
-let hiddenAt = null;
+let hiddenAt = 0;
 let restoreRound = false;
+let lap = [];
+let laps = [];
+let active = [];
+let results;
+const mode = () => practicing ? "classic" : settings.mode;
+const tag = () => practicing ? t("Warm-up", "热身") : t("Round ", "第 ") + number(round) + t("", " 轮");
+const timeText = ms => Number.isFinite(ms) ? ms + " ms" : "—";
+
+function translate() {
+  document.documentElement.lang = zh ? "zh-CN" : "en";
+  for (const el of document.querySelectorAll("[data-zh]")) {
+    el.dataset.en ??= el.textContent;
+    el.textContent = t(el.dataset.en, el.dataset.zh);
+  }
+  ui.language.textContent = t("中文", "EN");
+  ui.settings.title = t("Match settings", "比赛设置");
+  ui.settings.setAttribute("aria-label", ui.settings.title);
+  ui.rules.setAttribute("aria-label", t("How to play", "玩法说明"));
+  ui.modes.setAttribute("aria-label", t("Game mode", "游戏模式"));
+  ui.court.setAttribute("aria-label", t("Match arena", "比赛区"));
+  ui.scoreboard.setAttribute("aria-label", t("Reactions and scores", "反应与得分"));
+  ui["sound-label"].textContent = sound ? t("Sound on", "声音开") : t("Sound off", "声音关");
+  ui.sound.setAttribute("aria-label", ui["sound-label"].textContent);
+  slots.forEach(({ score, label }, i) => {
+    label.firstChild.textContent = nameOf(i);
+    score.querySelector(".score-label").lastChild.textContent = nameOf(i);
+    score.querySelector(".points").firstChild.textContent = t("Score ", "得分 ");
+  });
+}
 
 function setStatus(phase, tag, title, detail, player = "") {
   state = phase;
@@ -79,10 +113,23 @@ function setStatus(phase, tag, title, detail, player = "") {
 }
 
 function updateScores() {
-  scores.forEach((score, player) => {
-    slots[player].score.querySelector(".last").textContent = latest[player] ?? "—";
-    slots[player].score.querySelector(".points span").textContent = number(score);
-    slots[player].score.querySelector(".best").textContent = Number.isFinite(best[player]) ? "Best " + best[player] + " ms" : "Best —";
+  players.forEach((p, i) => {
+    const { score, pad } = slots[i];
+    const waiting = state === "live" && active.includes(i);
+    const show = p.current ?? (waiting ? null : p.previous);
+    const flags = {
+      early: t("Early", "抢跑"), miss: t("Miss", "漏按"), pass: t("Free", "获赠"),
+      out: t("Out", "出局")
+    };
+    score.querySelector(".last").textContent = flags[show] ?? show ?? "—";
+    score.querySelector(".reaction small").hidden = typeof show === "string";
+    score.classList.toggle("scored", typeof p.current === "number");
+    score.classList.toggle("flag", typeof show === "string");
+    score.querySelector(".points span").textContent = number(p.points);
+    score.querySelector(".best").textContent = mode() === "survival"
+      ? t("Lives ", "生命 ") + p.lives + "/3" : t("Best ", "最快 ") + timeText(p.best);
+    pad.classList.toggle("is-out", !p.lives || p.current === "early");
+    pad.classList.toggle("turn", mode() === "relay" && active.includes(i) && ["armed", "live"].includes(state));
   });
 }
 
@@ -94,7 +141,7 @@ function drawClock(left) {
 
 function setPracticeMode(enabled) {
   practicing = enabled;
-  ui.court.dataset.mode = enabled ? "practice" : "match";
+  ui.court.dataset.mode = enabled ? "practice" : settings.mode;
   ui.scoreboard.hidden = enabled;
   const count = enabled ? 1 : settings.players;
   ui.court.dataset.count = count;
@@ -102,19 +149,20 @@ function setPracticeMode(enabled) {
   keys.clear();
   slots.forEach(({score, pad}, i) => {
     const key = settings.keys[i];
-    const name = enabled && i === 0 ? "Your control" : "Player " + (i + 1);
+    const name = enabled && i === 0 ? t("Your control", "热身") : nameOf(i);
     score.hidden = pad.hidden = i >= count;
     pad.classList.remove("is-pressed", "is-out");
     pad.querySelector("kbd").textContent = key;
     pad.querySelector("strong").textContent = name;
-    pad.querySelector("small").textContent = "Press " + key + " or tap here";
-    pad.setAttribute("aria-label", name + " reaction, " + key);
+    pad.querySelector("small").textContent = t("Press " + key + " or tap here", "按 " + key + " 或点这里");
+    pad.setAttribute("aria-label", name + " · " + key);
     if (i < count) keys.set((/[A-Z]/.test(key) ? "Key" : "Digit") + key, i);
   });
-  ui["match-summary"].textContent = enabled ? "Warm-up · 3 untimed rounds" :
-    (count === 1 ? "Solo challenge" : count + " players") + " · " + seconds() + " seconds";
-  ui["clock-label"].textContent = enabled ? "Round" : "Time left";
-  ui.quit.textContent = enabled ? "Exit warm-up" : "End match";
+  ui["match-summary"].textContent = enabled ? t("Warm-up · 3 rounds", "三轮热身") :
+    (count === 1 ? t("Solo challenge", "单人挑战") : count + t(" players", " 人")) + " · " + seconds() + t(" seconds", " 秒");
+  ui["clock-label"].textContent = enabled ? t("Round", "轮次") : t("Time left", "剩余时间");
+  ui.quit.textContent = enabled ? t("Exit warm-up", "退出热身") : t("End match", "结束比赛");
+  for (const button of modes) button.setAttribute("aria-pressed", String(!enabled && button.dataset.mode === settings.mode));
 }
 
 function renderBindings() {
@@ -124,25 +172,70 @@ function renderBindings() {
   });
 }
 function pointRule() {
-  if (settings.players === 1) return "Each signal hit scores one point. An early press uses up the round.";
-  if (settings.players === 2) return "First to react scores. Press early and your rival gets the point.";
-  return "Fastest scores. Early press? Sit out. Last player standing scores.";
+  if (practicing) return t("Early presses and misses use a round.", "抢跑或漏按都会消耗一轮。");
+  if (mode() === "feint") return t("Ignore red STOP. Only green NOW! counts.", "红灯别按，只在绿灯亮起时按。");
+  if (mode() === "survival") return t("3 lives. Hit every signal as the window shrinks.", "每人 3 条命，反应时间逐轮缩短。");
+  if (mode() === "relay") return t("Take turns from P1. One green light per runner.", "从玩家 1 开始依次接棒，每次绿灯只按一次。");
+  if (settings.players === 1) return t("Hit green. An early press costs the round.", "绿灯按键，抢跑会失去本轮机会。");
+  return t("Fastest scores. Press early and sit out this round.", "最快者得分，抢跑者本轮出局。");
 }
+
+function finishRule() {
+  if (practicing) return t("Catch as many of the three signals as you can.", "试试三次信号能命中几次。");
+  if (mode() === "relay") return t("Only the highlighted player can pass. A miss or early press restarts the lap. Lowest combined reaction time wins.",
+    "只有高亮玩家能接棒。漏按或抢跑从第一棒重来，整圈反应总用时越短越好。");
+  if (mode() === "survival") return t("Every valid hit scores. Early or missed signals cost one life. Most lives wins, then most hits.",
+    "每次命中得一分，抢跑或漏按扣一条命。先比剩余生命，再比命中次数。");
+  if (settings.players === 1) return t("Try to beat your fastest reaction.", "挑战你的最快反应纪录。");
+  return t("Last eligible player gets the point. The highest score wins. Ties share first place.",
+    "仅剩一人时该玩家直接得分。总分最高者获胜，同分并列。");
+}
+
 function resetScores() {
-  scores = Array(settings.players).fill(0);
-  best = Array(settings.players).fill(Infinity);
-  latest = Array(settings.players).fill(null);
+  players = Array.from({ length: practicing ? 1 : settings.players }, () => ({
+    points: 0, lives: 3, best: Infinity, log: [], current: null, previous: null
+  }));
+  laps = [];
+  lap = [];
+  active = [];
+  results = null;
+  ui.court.classList.remove("record");
   updateScores();
 }
+
 function ready() {
   setPracticeMode(false);
   resetScores();
   drawClock(seconds() * 1000);
-  setStatus("idle", "Match ready", "Wait for the light.", pointRule());
-  ui.start.firstChild.nodeValue = "Start match ";
+  setStatus("idle", modeName(), t("Wait for the light.", "等待绿灯"), pointRule());
+  showStartButtons();
 }
+
+function saveSettings() {
+  writeLocal(storageKey, settings);
+  ready();
+}
+for (const button of modes) {
+  button.addEventListener("click", () => {
+    settings.mode = button.dataset.mode;
+    if (settings.mode === "relay" && settings.players === 1) settings.players = 2;
+    saveSettings();
+  });
+}
+ui.language.addEventListener("click", () => {
+  zh = !zh;
+  writeLocal("relay-language", zh ? "zh" : "en");
+  translate();
+  if (state === "done") {
+    setPracticeMode(practicing);
+    updateScores();
+    showOutcome();
+  } else ready();
+});
+
 ui.settings.addEventListener("click", () => {
   draft = structuredClone(settings);
+  ui.players.options[0].disabled = draft.mode === "relay";
   ui.players.value = draft.players;
   ui.seconds.value = seconds();
   renderBindings();
@@ -159,9 +252,8 @@ ui["setup-form"].addEventListener("submit", event => {
   event.preventDefault();
   draft.durations[draft.players - 1] = ui.seconds.valueAsNumber;
   settings = draft;
-  try { localStorage.setItem(storageKey, JSON.stringify(settings)); } catch { /* Session settings still apply. */ }
   ui.setup.close();
-  ready();
+  saveSettings();
 });
 
 function playTone(frequency, duration = 0.1) {
@@ -184,107 +276,167 @@ function clock(now) {
   else clockFrame = requestAnimationFrame(clock);
 }
 
+function remaining() {
+  return active.filter(i => players[i].current === null);
+}
+
 function nextRound(restore = false) {
-  collectingTimes = false;
-  responded.clear();
+  if ((practicing && round === practiceRounds) || (!practicing && performance.now() >= deadline) ||
+      players.every(p => p.lives === 0)) {
+    finish();
+    return;
+  }
   if (!restore) {
-    ineligible.clear();
-    pads.forEach(pad => pad.classList.remove("is-out"));
+    round += 1;
+    for (const p of players) {
+      p.previous = p.lives ? p.current ?? p.previous : "out";
+      p.current = null;
+    }
+    active = mode() === "relay" ? [lap.length] : players.flatMap((p, i) => p.lives ? [i] : []);
   }
-  if (practicing && round === practiceRounds) {
-    finish();
-    return;
-  }
-  if (!practicing && performance.now() >= deadline) {
-    drawClock(0);
-    finish();
-    return;
-  }
-  round += 1;
-  const tag = practicing ? "Warm-up" : "Round " + number(round);
   if (practicing) {
     ui.time.textContent = round + "/" + practiceRounds;
     ui["time-bar"].style.transform = "scaleX(" + (round - 1) / practiceRounds + ")";
   }
-  const instruction = practicing ? "Press " + settings.keys[0] + " or tap when you see NOW!" : "React when the center lights up.";
-  setStatus("armed", tag, "Hold…", instruction);
-  roundTimer = setTimeout(() => {
-    if (!practicing && performance.now() >= deadline) return;
-    setStatus("live", tag, "Now!", (practicing || settings.players === 1) ? "Press " + settings.keys[0] + " or tap the pad." : "First input wins the point.");
-    signalAt = performance.now();
-    playTone(880);
+  windowMs = mode() === "survival" ? Math.max(350, 1300 - 90 * (round - 1)) : 1600;
+  let detail = t("React when the center lights up.", "绿灯亮起时按下按键。");
+  if (mode() === "feint") detail = pointRule();
+  if (mode() === "survival") detail = t("React within ", "反应时限 ") + timeText(windowMs);
+  if (mode() === "relay") detail = nameOf(lap.length) + " · " + settings.keys[lap.length];
+  const title = mode() === "relay" ? t("Leg ", "第 ") + (lap.length + 1) + t("", " 棒") : t("Hold…", "准备…");
+  setStatus("armed", tag(), title, detail);
+  updateScores();
+  const delay = 1100 + Math.random() * 1900;
+  if (mode() === "feint" && Math.random() < 0.55) {
     roundTimer = setTimeout(() => {
-      setStatus("point", tag, "Missed signal", practicing ? "The signal has passed." : "No point this round.");
-      roundTimer = setTimeout(nextRound, 700);
-    }, 1600);
-  }, 1100 + Math.random() * 1900);
-}
-
-function recordTime(player, now) {
-  const response = Math.max(1, Math.round(now - signalAt));
-  latest[player] = response;
-  best[player] = Math.min(best[player], response);
-  responded.add(player);
-  return response;
-}
-
-function react(player) {
-  if (pads[player].hidden || ineligible.has(player)) return;
-  const now = performance.now();
-  if (state === "point" && collectingTimes && !responded.has(player) &&
-      now < deadline && now - signalAt < 1600) {
-    recordTime(player, now);
-    updateScores();
-    return;
-  }
-  if (state !== "live" && state !== "armed") return;
-  if (!practicing && now >= deadline) {
-    drawClock(0);
-    finish();
-    return;
-  }
-  const early = state === "armed";
-  let winner = player;
-  if (early && !practicing && settings.players > 1) {
-    ineligible.add(player);
-    pads[player].classList.add("is-out");
-    if (ineligible.size < settings.players - 1) {
-      ui["status-detail"].textContent = "Player " + (player + 1) + " is out this round. Wait for NOW!";
-      return;
-    }
-    winner = scores.findIndex((_, index) => !ineligible.has(index));
-  }
-  clearTimeout(roundTimer);
-  const response = early ? null : recordTime(player, now);
-  collectingTimes = !early && !practicing && settings.players > 1;
-  if (practicing) {
-    if (!early) scores[0] += 1;
-    setStatus("point", "Warm-up", early ? "False start" : response + " ms",
-      early ? "Too soon. Wait for NOW!" : "Signal hit.", early ? "" : 0);
+      setStatus("decoy", tag(), t("Stop!", "别按！"), t("Wait for green.", "等绿灯。"));
+      playTone(170);
+      roundTimer = setTimeout(lightUp, 550 + Math.random() * 1050);
+    }, delay);
   } else {
-    const solo = settings.players === 1;
-    const soloMiss = solo && early;
-    if (!soloMiss) scores[winner] += 1;
-    if (solo) {
-      setStatus("point", "Round " + number(round), early ? "False start" : response + " ms",
-        early ? "Wait for NOW! No point this round." : "Signal hit.", soloMiss ? "" : winner);
-    } else {
-      setStatus("point", "Round " + number(round), early ? "False start" : "Player " + (winner + 1) + " scores",
-        early ? "Point to Player " + (winner + 1) + "." : response + " ms reaction time.", winner);
-    }
-    updateScores();
+    roundTimer = setTimeout(lightUp, delay);
   }
-  playTone(early ? 195 : 540, 0.16);
-  roundTimer = setTimeout(nextRound, 950);
+}
+
+function lightUp() {
+  if (!practicing && performance.now() >= deadline) return finish();
+  let detail = t("First input wins the point.", "最快者得分。");
+  if (mode() === "survival") detail = timeText(windowMs);
+  else if (players.length === 1 || mode() === "relay") {
+    const key = settings.keys[active[0]];
+    detail = nameOf(active[0]) + " · " + t("Press ", "按 ") + key;
+  }
+  setStatus("live", tag(), t("Now!", "按！"), detail);
+  updateScores();
+  signalAt = performance.now();
+  playTone(880);
+  roundTimer = setTimeout(expireSignal, windowMs);
+}
+
+function record(i, outcome) {
+  const p = players[i];
+  p.current = outcome;
+  p.log.push(outcome);
+  if (typeof outcome === "number") {
+    p.best = Math.min(p.best, outcome);
+  } else if (mode() === "survival") {
+    p.lives -= 1;
+  }
+}
+
+function markMisses() {
+  for (const i of remaining()) record(i, "miss");
+  updateScores();
+}
+
+function intermission(title, detail, winner = "", delay = 950) {
+  clearTimeout(roundTimer);
+  setStatus("point", tag(), title, detail, winner);
+  updateScores();
+  roundTimer = setTimeout(() => {
+    if (mode() !== "relay") markMisses();
+    nextRound();
+  }, delay);
+}
+
+function expireSignal() {
+  markMisses();
+  if (mode() === "relay") lap = [];
+  const hit = players.some(p => typeof p.current === "number");
+  intermission(hit ? t("Time up", "本轮结束") : t("Missed signal", "错过信号"),
+    mode() === "survival" ? t("Misses cost one life.", "漏按扣一条命。") : t("No point this round.", "本轮未得分。"), "", 700);
+}
+
+function falseStart(i) {
+  record(i, "early");
+  updateScores();
+  playTone(195, 0.16);
+  const left = remaining();
+  let detail = t("Wait for NOW!", "等绿灯再按。");
+  let winner = "";
+  if (mode() === "relay") {
+    lap = [];
+    detail = t("Restart from P1.", "从第一棒重来。");
+  } else if (left.length === 1 && mode() !== "survival") {
+    winner = left[0];
+    players[winner].points += 1;
+    players[winner].current = "pass";
+    detail = t("Point to ", "得分者为 ") + nameOf(winner) + ".";
+  } else if (left.length) {
+    ui["status-detail"].textContent = nameOf(i) + t(" pressed early. Wait for green.", " 抢跑，其他人等绿灯。");
+    return;
+  }
+  intermission(t("False start", "抢跑"), detail, winner);
+}
+
+function react(i) {
+  if (!active.includes(i) || players[i].current !== null) return;
+  const now = performance.now();
+  if (!practicing && now >= deadline) return;
+  if (state === "armed" || state === "decoy") {
+    falseStart(i);
+    return;
+  }
+  if (state !== "live" && state !== "point") return;
+  if (now - signalAt >= windowMs) return;
+  const ms = Math.max(1, Math.round(now - signalAt));
+  record(i, ms);
+  if (state === "point") {
+    updateScores();
+    return;
+  }
+  players[i].points += 1;
+  updateScores();
+  playTone(540 + 70 * i, 0.15);
+  if (mode() === "relay") {
+    lap.push(ms);
+    if (lap.length === players.length) {
+      const total = lap.reduce((sum, time) => sum + time, 0);
+      laps.push(total);
+      lap = [];
+      intermission(timeText(total), t("Lap complete", "完成一圈"), i);
+    } else intermission(timeText(ms), t("Next up · ", "下一棒 · ") + nameOf(lap.length), i);
+  } else if (mode() === "survival" && remaining().length) {
+    ui["status-detail"].textContent = t("Still waiting · ", "等待按键 · ") + remaining().map(j => "P" + (j + 1)).join(" ");
+  } else if (players.length === 1 || mode() === "survival") {
+    intermission(timeText(ms), t("Signal hit.", "命中！"), i);
+  } else {
+    intermission(nameOf(i) + t(" scores", " 得分"), timeText(ms), i);
+  }
+}
+
+function lockControls(locked) {
+  for (const button of [ui.settings, ui.board, ui.language, ...modes]) button.disabled = locked;
+  ui.start.hidden = locked;
+  ui.quit.hidden = !locked;
+  ui.stats.hidden = locked || !results;
 }
 
 function start(practice) {
   setPracticeMode(practice);
   resetScores();
   round = 0;
-  ui.settings.disabled = true;
-  ui.start.hidden = true;
-  ui.quit.hidden = false;
+  lockControls(true);
   ui.court.focus({ preventScroll: true });
   if (!practice) {
     const now = performance.now();
@@ -297,34 +449,51 @@ function start(practice) {
 function finish() {
   clearTimeout(roundTimer);
   cancelAnimationFrame(clockFrame);
+  if (state === "point" && mode() !== "relay") markMisses();
+  active = [];
+  updateScores();
+  if (practicing) ui["time-bar"].style.transform = "scaleX(1)";
+  else {
+    if (performance.now() >= deadline) drawClock(0);
+    results = summarize();
+  }
+  showOutcome();
+  playTone(440, 0.25);
+  if (results?.personalRecord) {
+    ui.court.classList.add("record");
+    setTimeout(() => playTone(660, 0.25), 110);
+    setTimeout(() => playTone(880, 0.32), 230);
+  }
+}
+
+function showOutcome() {
+  const first = players[0];
   if (practicing) {
-    ui["time-bar"].style.transform = "scaleX(1)";
-    const detail = Number.isFinite(best[0]) ? "Best reaction time: " + best[0] + " ms." : "Try again and wait for NOW!";
-    setStatus("done", "Warm-up complete", scores[0] + " of " + practiceRounds + " hit",
-      detail);
-  } else if (settings.players === 1) {
-    const hasTime = Number.isFinite(best[0]);
-    const hits = scores[0] + (scores[0] === 1 ? " hit" : " hits");
-    setStatus("done", hasTime ? "Solo complete · Best time" : "Solo complete",
-      hasTime ? best[0] + " ms" : "No time", hits);
+    const detail = Number.isFinite(first.best) ? t("Best reaction time: ", "最快反应 ") + timeText(first.best) + "." : t("Wait for NOW!", "等绿灯再按。");
+    setStatus("done", t("Warm-up complete", "热身完成"), first.points + t(" of 3 hit", " / 3 命中"), detail);
+  } else if (mode() === "relay") {
+    setStatus("done", t("Team relay · Best lap", "团队接力 · 最快一圈"),
+      laps.length ? timeText(Math.min(...laps)) : t("No lap", "未完成"),
+      laps.length + t(laps.length === 1 ? " lap" : " laps", " 圈"));
+  } else if (players.length === 1) {
+    const label = results.personalRecord ? t("New personal best", "刷新个人纪录") : t("Solo complete · Best time", "单人挑战 · 最快反应");
+    setStatus("done", label, Number.isFinite(first.best) ? timeText(first.best) : t("No time", "暂无成绩"),
+      first.points + t(first.points === 1 ? " hit" : " hits", " 次命中"));
   } else {
-    const top = Math.max(...scores);
-    const leaders = scores.flatMap((score, i) => score === top ? [i + 1] : []);
-    const title = leaders.length === 1 ? "Player " + leaders[0] + " wins" : "Draw game";
-    const tied = leaders.length > 1 ? "Tied for first: P" + leaders.join(", P") + ". " : "";
-    setStatus("done", "Match complete", title, tied + scores.join(" – ") + " final score.");
+    const top = results.rows.filter(row => row.rank === 1);
+    const title = top.length === 1 ? nameOf(top[0].i) + t(" wins", " 获胜") : t("Draw game", "并列第一");
+    const tied = top.length > 1 ? top.map(row => "P" + (row.i + 1)).join(", ") + " · " : "";
+    const detail = mode() === "survival" ? t("Lives ", "剩余生命 ") + players.map(p => p.lives).join(" / ") : players.map(p => p.points).join(" – ");
+    setStatus("done", t("Match complete", "比赛结束"), title, tied + detail);
   }
   showStartButtons();
-  playTone(440, 0.25);
 }
 
 function showStartButtons() {
-  ui.settings.disabled = false;
-  pads.forEach(pad => pad.classList.remove("is-out"));
-  ui.quit.hidden = true;
-  ui.start.firstChild.nodeValue = state === "done" && !practicing ? "Play again " : "Start match ";
-  ui.start.hidden = false;
-  ui.start.focus({ preventScroll: true });
+  lockControls(false);
+  pads.forEach(pad => pad.classList.remove("is-out", "turn"));
+  ui.start.firstChild.nodeValue = results ? t("Play again ", "再来一局 ") : t("Start match ", "开始比赛 ");
+  if (state === "done") ui.start.focus({preventScroll: true});
 }
 
 ui.start.addEventListener("click", () => start(false));
@@ -339,12 +508,11 @@ ui.quit.addEventListener("click", () => {
   }
   clearTimeout(roundTimer);
   ready();
-  showStartButtons();
 });
 
 document.addEventListener("keydown", event => {
   const player = keys.get(event.code);
-  if (player === undefined || pads[player].hidden || ui.instructions.open || ui.setup.open || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (player === undefined || pads[player].hidden || document.querySelector("dialog[open]") || event.altKey || event.ctrlKey || event.metaKey) return;
   if (event.repeat || pads[player].classList.contains("is-pressed")) return;
   event.preventDefault();
   pads[player].classList.add("is-pressed");
@@ -371,13 +539,14 @@ pads.forEach((pad, player) => {
 });
 
 function pause() {
-  if (!["armed", "live", "point"].includes(state)) return;
+  if (!["armed", "decoy", "live", "point"].includes(state)) return;
   hiddenAt = performance.now();
   clearTimeout(roundTimer);
   cancelAnimationFrame(clockFrame);
   restoreRound = state !== "point";
-  if (restoreRound) round -= 1;
-  setStatus("paused", practicing ? "Warm-up paused" : "Match paused", "Take a breath", "Play resumes when you return.");
+  if (!restoreRound && mode() !== "relay") markMisses();
+  setStatus("paused", practicing ? t("Warm-up paused", "热身暂停") : t("Match paused", "比赛暂停"),
+    t("Take a breath", "稍事休息"), t("Play resumes when you return.", "返回后继续。"));
 }
 
 function resume() {
@@ -396,16 +565,13 @@ document.addEventListener("visibilitychange", () => {
 });
 ui.rules.addEventListener("click", () => {
   pause();
-  ui["rule-controls"].textContent = (practicing ? settings.keys.slice(0, 1) : settings.keys.slice(0, settings.players))
-    .map((key, i) => "Player " + (i + 1) + ": " + key).join(" · ") + ". You can also tap your pad.";
-  ui["rule-points"].textContent = practicing ? "An early press or a missed signal uses up the round." : pointRule();
-  ui["rule-finish"].textContent = practicing ? "Hit as many of the three signals as you can." :
-    (settings.players === 1 ? "Catch as many signals as you can in " + seconds() + " seconds." :
-      "Highest score after " + seconds() + " seconds wins. Equal leaders share first place.");
+  ui["rule-controls"].textContent = players.map((_, i) => nameOf(i) + " · " + settings.keys[i]).join("    ");
+  ui["rule-points"].textContent = pointRule();
+  ui["rule-finish"].textContent = finishRule();
   ui["warmup-entry"].hidden = state === "paused";
   ui.instructions.showModal();
 });
-ui['close-rules'].addEventListener('click', () => {
+ui["close-rules"].addEventListener("click", () => {
   ui.instructions.close();
   resume();
 });
@@ -424,8 +590,11 @@ ui.sound.addEventListener("click", async () => {
       sound = false;
     }
   }
-  ui["sound-label"].textContent = sound ? "Sound on" : "Sound off";
+  ui["sound-label"].textContent = sound ? t("Sound on", "声音开") : t("Sound off", "声音关");
+  ui.sound.setAttribute("aria-label", ui["sound-label"].textContent);
   ui.sound.setAttribute("aria-pressed", String(sound));
 });
 
+translate();
+initResults();
 ready();
